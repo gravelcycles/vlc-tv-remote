@@ -12,7 +12,7 @@ A lightweight, zero-dependency, dark-mode phone remote for controlling **VLC** a
   - **Sleep Mac** button with 2-tap confirmation (pauses VLC, then sleeps the Mac)
 - **Movies tab:**
   - Browse and search video files strictly inside allowlisted media folders (defaults to `~/Documents/movies`)
-  - One-tap **Play** or **`+` Queue** directly in VLC
+  - One-tap **Play** directly in VLC
 - **Trackpad tab:**
   - Mini touch surface (1-finger move, tap to click, double-tap, 2-finger scroll & right-click) + dedicated Left / Double / Right Click buttons
 

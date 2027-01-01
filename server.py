@@ -1317,7 +1317,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             self._send_json(200, build_status_payload(data, err, include_mac=False))
             return
 
-        # --- Media Library Play / Queue ---
+        # --- Media Library Play ---
         if path == "/api/library/play":
             try:
                 root_idx = int(body.get("root", 0))
@@ -1331,8 +1331,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if err:
                 self._send_json(403, {"error": err})
                 return
-            cmd = "in_enqueue" if body.get("enqueue") else "in_play"
-            data, err = vlc_request({"command": cmd, "input": resolved.as_uri()})
+            data, err = vlc_request({"command": "in_play", "input": resolved.as_uri()})
             self._send_json(200, build_status_payload(data, err, include_mac=False))
             return
 
