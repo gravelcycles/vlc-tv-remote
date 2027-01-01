@@ -1,31 +1,43 @@
 # VLC TV Remote (macOS)
 
-A lightweight, zero-dependency, dark-mode phone remote for controlling **VLC** and **macOS system volume** from your couch over local Wi-Fi—no phone app or login popup required.
+A lightweight, zero-dependency, dark-mode phone remote for controlling **VLC** and **macOS** from your couch over local Wi-Fi—with a hardened security model so controls only work when VLC is open.
 
 ## Features
-- **No sign-in screen on your phone:** Runs locally on your Mac and reads your VLC HTTP password directly from `~/Library/Preferences/org.videolan.vlc/vlcrc`.
-- **Playback:** Huge Play/Pause button, ±10s skip, scrubbable timeline, Fullscreen toggle, and one-tap **Open VLC** if VLC isn't running.
-- **Volume:** Switch between **VLC volume** (0–200%) and **Mac system volume** (0–100%), with large tap-or-hold `−`/`+` buttons, Mute, and slider.
-- **Subtitles & Audio Tracks:** One-tap Subtitles On/Off + track picker (and an Audio Track picker when a video has multiple audio languages).
-- **Live Sound Modes:** Instant **Normal**, **Dialogue**, and **Night** presets using VLC's live 10-band Equalizer (plus **Bass** and **Voice** fine-tuning sliders) to tame booming action scenes and boost speech.
-- **Compressor Status Badge:** Automatically detects and shows when VLC's Dynamic Range Compressor filter is enabled.
-- **Dual-stack & Home Screen ready:** Listens on both IPv4 and IPv6, advertises via Bonjour (`dns-sd`), and supports iOS **Share → Add to Home Screen**.
+- **Remote tab:**
+  - Huge Play/Pause button, ±10s skip, scrubbable timeline, and Fullscreen toggle
+  - **VLC volume** (0–200%) and **Mac system volume** (0–100%) with tap-or-hold `−`/`+`, Mute, and slider
+  - **Subtitles** On/Off toggle + track selector (and Audio Track selector when multiple audio streams exist)
+  - **Live Sound Modes** (`Normal`, `Dialogue`, `Night`) via VLC's 10-band Equalizer + live **Bass** and **Voice** sliders, plus a **Compressor ON** status badge
+  - **MacBook Screen Brightness** slider + one-tap `0%` / `50%` dim buttons (darkens the laptop display while watching on a TV)
+  - **Sleep Mac** button with 2-tap confirmation (pauses VLC, then sleeps the Mac)
+- **Movies tab:**
+  - Browse and search video files strictly inside allowlisted media folders (defaults to `~/Documents/movies`)
+  - One-tap **Play** or **`+` Queue** directly in VLC
+- **Trackpad tab:**
+  - Mini touch surface (1-finger move, tap to click, double-tap, 2-finger scroll & right-click) + dedicated Left / Double / Right Click buttons
 
 ---
 
-## Prerequisites (One-time VLC setup)
+## Security Controls
+- **VLC-open gate:** Every remote action (playback, volume, brightness, sleep, trackpad, and movie library) is blocked with `403 Forbidden` unless the VLC desktop app is currently running on your Mac. The server cannot launch VLC remotely.
+- **Passcode unlock + signed session cookie:** Pair your phone once using your VLC HTTP password (or a custom `"pin"` in `~/.config/tv-remote/config.json`). Sessions use an `HttpOnly; SameSite=Strict` HMAC-SHA256 cookie with per-IP brute-force lockout (5 failed tries → 60s cooldown).
+- **Private LAN + DNS-rebinding + CSRF defenses:** Rejects non-LAN client IPs, validates the `Host` header, enforces `Origin` / `Sec-Fetch-Site` / custom `X-Requested-With` headers on all `POST` requests, and sets strict security headers (`CSP`, `X-Frame-Options: DENY`, `nosniff`).
+- **Strict media allowlist:** Only video files inside configured `mediaRoots` can be listed, searched, or played. Symlinks, hidden dotfiles, and `..` path traversals are blocked, and no user input is passed to a shell.
+- **No arbitrary keyboard input:** The mini trackpad only supports bounded relative mouse motion, clicks, and scrolling—no keystroke injection.
 
-Enable VLC's built-in HTTP interface in `~/Library/Preferences/org.videolan.vlc/vlcrc` (quit VLC first, edit, then reopen):
+---
+
+## Setup
+
+### 1. Enable VLC's HTTP interface (one-time)
+Quit VLC, add these lines to `~/Library/Preferences/org.videolan.vlc/vlcrc`, and reopen VLC:
 
 ```ini
 extraintf=http
 http-password=yourpassword
 ```
 
-*(Or in VLC: **Settings → Show All → Interface → Main interfaces** → enter `http` in **Extra interface modules**, then under **Main interfaces → Lua → Lua HTTP** set a **Password**, save, and restart VLC.)*
-
-### Optional: Movie-Night Dynamic Range Compressor
-To automatically push loud explosions downward while keeping quiet dialogue clear, add these settings to `~/Library/Preferences/org.videolan.vlc/vlcrc` (with VLC quit first):
+*(Optional — Movie-Night Dynamic Range Compressor to tame loud action scenes while keeping dialogue clear:)*
 
 ```ini
 audio-filter=compressor
@@ -40,30 +52,35 @@ compressor-knee=5.000000
 compressor-makeup-gain=8.000000
 ```
 
----
-
-## Auto-start on login (macOS LaunchAgent)
-
-Install it as a silent background service (copies to `~/.local/share/tv-remote` and registers `~/Library/LaunchAgents/com.local.tv-remote.plist`):
+### 2. Install as a background service (auto-starts on login)
 
 ```sh
 ./install.sh
 ```
 
-To stop and uninstall later:
+This copies the app to `~/.local/share/tv-remote` and registers `~/Library/LaunchAgents/com.local.tv-remote.plist`. To uninstall later:
 
 ```sh
 ~/.local/share/tv-remote/uninstall.sh
 ```
 
-## Run manually
+*(Or run manually anytime with `python3 server.py` or by double-clicking `start.command`.)*
 
-Double-click `start.command` in Finder, or run:
+### 3. Optional macOS Permissions (for Trackpad & `~/Documents`)
+macOS protects synthetic mouse input and the `~/Documents` folder for background `LaunchAgent` processes:
+- **Mini Trackpad:** Add your Python binary (check `python3 -c 'import os,sys; print(os.path.realpath(sys.executable))'`) under **System Settings → Privacy & Security → Accessibility**.
+- **Movies in `~/Documents/movies`:** Add that same Python binary under **System Settings → Privacy & Security → Full Disk Access** *(or move your movies to `~/Movies`, which macOS does not restrict, and update `mediaRoots` in `~/.config/tv-remote/config.json`)*.
 
-```sh
-python3 server.py
+### 4. Configuration (`~/.config/tv-remote/config.json`)
+Auto-created on first run (`chmod 600`):
+
+```json
+{
+  "mediaRoots": ["~/Documents/movies"],
+  "sessionSecret": "<auto-generated>",
+  "pin": null
+}
 ```
 
-Then open the link printed in the terminal on your phone (e.g. `http://your-mac.local:8765` or `http://<your-mac-ip>:8765`).
-
-> **Tip:** In iPhone Safari, tap **Share → Add to Home Screen** to save it as a full-screen remote icon. If your router blocks `.local` (mDNS) between Wi-Fi clients, use your Mac's LAN IP directly (and optionally set a manual DHCP address in macOS Network settings so the IP never changes).
+- Add more allowed folders to `"mediaRoots"` anytime (e.g. `["~/Documents/movies", "~/Movies"]`).
+- Set `"pin"` to use a separate unlock passcode instead of your VLC HTTP password.
