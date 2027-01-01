@@ -1002,6 +1002,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(15.0)
+        try:
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
 
     def log_message(self, format, *args):
         # Avoid logging noisy trackpad move spam; log everything else
@@ -1117,12 +1121,106 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _recv_exact(self, n):
+        chunks = bytearray()
+        while len(chunks) < n:
+            chunk = self.connection.recv(n - len(chunks))
+            if not chunk:
+                return None
+            chunks.extend(chunk)
+        return bytes(chunks)
+
+    def _handle_pad_websocket(self):
+        """Low-latency RFC 6455 WebSocket for 60 FPS trackpad moves & scrolling."""
+        # Strict Origin check to prevent Cross-Site WebSocket Hijacking (CSWSH)
+        origin = self.headers.get("Origin", "")
+        host = (self.headers.get("Host") or "").lower()
+        if not origin or urllib.parse.urlsplit(origin).netloc.lower() != host:
+            self._send_json(403, {"error": "Cross-origin WebSocket blocked."})
+            return
+
+        if not self._require_auth():
+            return
+        if not self._require_vlc():
+            return
+
+        ws_key = (self.headers.get("Sec-WebSocket-Key") or "").strip()
+        if not ws_key:
+            self._send_json(400, {"error": "Missing Sec-WebSocket-Key."})
+            return
+
+        magic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        accept = base64.b64encode(
+            hashlib.sha1((ws_key + magic).encode("ascii")).digest()
+        ).decode("ascii")
+
+        resp = (
+            "HTTP/1.1 101 Switching Protocols\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+        )
+        self.connection.sendall(resp.encode("ascii"))
+        self.close_connection = True
+        self.connection.settimeout(60.0)
+
+        try:
+            while True:
+                hdr = self._recv_exact(2)
+                if not hdr:
+                    break
+                opcode = hdr[0] & 0x0F
+                masked = (hdr[1] & 0x80) != 0
+                length = hdr[1] & 0x7F
+
+                if opcode == 0x8:  # Close
+                    break
+                if not masked or length >= 126:
+                    break
+
+                mask = self._recv_exact(4)
+                if not mask:
+                    break
+                payload = self._recv_exact(length) if length else b""
+                if payload is None:
+                    break
+
+                if opcode == 0x9:  # Ping -> Pong
+                    self.connection.sendall(b"\x8a\x00")
+                    continue
+                if opcode != 0x1:  # Text only
+                    continue
+
+                if not is_vlc_running():
+                    break
+
+                msg = bytes(b ^ mask[i & 3] for i, b in enumerate(payload)).decode(
+                    "utf-8", "ignore"
+                ).strip()
+                parts = msg.split()
+                if len(parts) == 3 and parts[0] == "M":
+                    try:
+                        _mac.move_relative(float(parts[1]), float(parts[2]))
+                    except ValueError:
+                        pass
+                elif len(parts) == 3 and parts[0] == "S":
+                    try:
+                        _mac.scroll(float(parts[1]), float(parts[2]))
+                    except ValueError:
+                        pass
+        except (OSError, socket.timeout):
+            pass
+
     def do_GET(self):
         if not self._check_network_and_host():
             return
 
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
+
+        if path == "/ws/pad" and self.headers.get("Upgrade", "").lower() == "websocket":
+            self._handle_pad_websocket()
+            return
 
         # Static shell & PWA assets (no sensitive data)
         if path in ("/", "/index.html"):

@@ -1353,6 +1353,11 @@
       if (tab === "movies" && !state.libLoaded) {
         loadDirectory(state.libRoot, state.libPath);
       }
+      if (tab === "pad") {
+        ensurePadSocket();
+      } else {
+        closePadSocket();
+      }
     }
 
     function applyState(incoming) {
@@ -1524,6 +1529,7 @@
 
     async function poll() {
       if (document.hidden || !state.authenticated) return;
+      if (pad.pointers.size > 0) return; // never compete with active trackpad drags
       try {
         const res = await api("/api/status");
         if (res && res.data) applyState(res.data);
@@ -1898,11 +1904,11 @@
       runSearch("");
     });
 
-    // --- Mini Trackpad (1-finger move/tap with acceleration, 2-finger scroll/right-click) ---
+    // --- Mini Trackpad (smooth velocity-filtered acceleration, 2-finger scroll/right-click) ---
     const PAD_SPEEDS = {
-      slow: { base: 2.0, accel: 0.10, maxMult: 5.0 },
-      normal: { base: 3.4, accel: 0.18, maxMult: 8.5 },
-      fast: { base: 5.0, accel: 0.28, maxMult: 12.0 },
+      slow:   { base: 1.0, maxMult: 2.2, knee: 0.9 },
+      normal: { base: 1.6, maxMult: 3.6, knee: 0.9 },
+      fast:   { base: 2.4, maxMult: 5.4, knee: 0.85 },
     };
 
     const pad = {
@@ -1911,13 +1917,45 @@
       maxTouches: 0,
       movedDist: 0,
       lastTapTime: 0,
+      lastMoveTime: 0,
+      smoothVel: 0,
+      scrollCooldownUntil: 0,
       pendingDx: 0,
       pendingDy: 0,
       pendingScrollY: 0,
+      rafScheduled: false,
       inFlight: false,
+      ws: null,
       speedKey: localStorage.getItem("padSpeed") || "normal",
     };
     if (!PAD_SPEEDS[pad.speedKey]) pad.speedKey = "normal";
+
+    function ensurePadSocket() {
+      if (!state.authenticated || !state.vlcRunning) return;
+      if (pad.ws && (pad.ws.readyState === WebSocket.OPEN || pad.ws.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      try {
+        const ws = new WebSocket(`${proto}//${location.host}/ws/pad`);
+        ws.onclose = () => {
+          if (pad.ws === ws) pad.ws = null;
+        };
+        ws.onerror = () => {
+          try { ws.close(); } catch {}
+        };
+        pad.ws = ws;
+      } catch {
+        pad.ws = null;
+      }
+    }
+
+    function closePadSocket() {
+      if (pad.ws) {
+        try { pad.ws.close(); } catch {}
+        pad.ws = null;
+      }
+    }
 
     function setPadSpeed(key) {
       if (!PAD_SPEEDS[key]) return;
@@ -1933,26 +1971,64 @@
     els.padMed.addEventListener("click", () => setPadSpeed("normal"));
     els.padFast.addEventListener("click", () => setPadSpeed("fast"));
 
-    async function flushPadQueue() {
+    function flushPadFrame() {
+      pad.rafScheduled = false;
+      const hasMove = Math.abs(pad.pendingDx) >= 0.5 || Math.abs(pad.pendingDy) >= 0.5;
+      const hasScroll = Math.abs(pad.pendingScrollY) >= 1;
+      if (!hasMove && !hasScroll) return;
+
+      // Fast path: fire-and-forget over WebSocket at 60 FPS (zero RTT stall)
+      if (pad.ws && pad.ws.readyState === WebSocket.OPEN) {
+        if (hasMove) {
+          const dx = Math.max(-90, Math.min(90, pad.pendingDx));
+          const dy = Math.max(-90, Math.min(90, pad.pendingDy));
+          pad.pendingDx -= dx;
+          pad.pendingDy -= dy;
+          pad.ws.send(`M ${dx.toFixed(1)} ${dy.toFixed(1)}`);
+        }
+        if (hasScroll) {
+          const dy = Math.max(-80, Math.min(80, pad.pendingScrollY));
+          pad.pendingScrollY -= dy;
+          pad.ws.send(`S ${Math.round(dy)} 0`);
+        }
+        if (Math.abs(pad.pendingDx) >= 0.5 || Math.abs(pad.pendingDy) >= 0.5 || Math.abs(pad.pendingScrollY) >= 1) {
+          schedulePadFlush();
+        }
+        return;
+      }
+
+      // Fallback path: HTTP keep-alive queue
+      ensurePadSocket();
+      flushPadHttpFallback();
+    }
+
+    function schedulePadFlush() {
+      if (!pad.rafScheduled) {
+        pad.rafScheduled = true;
+        requestAnimationFrame(flushPadFrame);
+      }
+    }
+
+    async function flushPadHttpFallback() {
       if (pad.inFlight) return;
       pad.inFlight = true;
       try {
         while (
-          Math.abs(pad.pendingDx) >= 0.5 ||
-          Math.abs(pad.pendingDy) >= 0.5 ||
-          Math.abs(pad.pendingScrollY) >= 1
+          Math.abs(pad.pendingDx) >= 0.75 ||
+          Math.abs(pad.pendingDy) >= 0.75 ||
+          Math.abs(pad.pendingScrollY) >= 1.5
         ) {
-          if (Math.abs(pad.pendingDx) >= 0.5 || Math.abs(pad.pendingDy) >= 0.5) {
-            const dx = Math.max(-195, Math.min(195, pad.pendingDx));
-            const dy = Math.max(-195, Math.min(195, pad.pendingDy));
+          if (Math.abs(pad.pendingDx) >= 0.75 || Math.abs(pad.pendingDy) >= 0.75) {
+            const dx = Math.max(-90, Math.min(90, pad.pendingDx));
+            const dy = Math.max(-90, Math.min(90, pad.pendingDy));
             pad.pendingDx -= dx;
             pad.pendingDy -= dy;
-            await api("/api/trackpad/move", { dx, dy });
+            await api("/api/trackpad/move", { dx: Math.round(dx * 10) / 10, dy: Math.round(dy * 10) / 10 });
           }
-          if (Math.abs(pad.pendingScrollY) >= 1) {
-            const dy = Math.max(-115, Math.min(115, pad.pendingScrollY));
+          if (Math.abs(pad.pendingScrollY) >= 1.5) {
+            const dy = Math.max(-80, Math.min(80, pad.pendingScrollY));
             pad.pendingScrollY -= dy;
-            await api("/api/trackpad/scroll", { dy });
+            await api("/api/trackpad/scroll", { dy: Math.round(dy) });
           }
         }
       } finally {
@@ -1963,8 +2039,12 @@
     els.padSurface.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       els.padSurface.setPointerCapture(e.pointerId);
+      ensurePadSocket();
+      const now = performance.now();
       if (pad.pointers.size === 0) {
-        pad.startTime = performance.now();
+        pad.startTime = now;
+        pad.lastMoveTime = now;
+        pad.smoothVel = 0;
         pad.maxTouches = 1;
         pad.movedDist = 0;
       }
@@ -1977,25 +2057,38 @@
       const prev = pad.pointers.get(e.pointerId);
       if (!prev) return;
       e.preventDefault();
+      const now = performance.now();
       const dx = e.clientX - prev.x;
       const dy = e.clientY - prev.y;
       prev.x = e.clientX;
       prev.y = e.clientY;
       const step = Math.hypot(dx, dy);
+      if (step < 0.25) return;
       pad.movedDist += step;
 
       if (pad.pointers.size >= 2) {
-        // Two-finger scroll
-        pad.pendingScrollY += dy * 2.6;
-        flushPadQueue();
-      } else {
-        // Single-finger cursor move with velocity-based acceleration
-        const cfg = PAD_SPEEDS[pad.speedKey] || PAD_SPEEDS.normal;
-        const mult = Math.min(cfg.maxMult, cfg.base + step * cfg.accel);
-        pad.pendingDx += dx * mult;
-        pad.pendingDy += dy * mult;
-        flushPadQueue();
+        pad.scrollCooldownUntil = now + 90;
+        pad.pendingScrollY += dy * 2.0;
+        schedulePadFlush();
+        return;
       }
+
+      if (now < pad.scrollCooldownUntil) return;
+
+      // Smooth velocity (px/ms) with EMA so frame jitter doesn't cause jumps
+      const dt = Math.max(6, Math.min(60, now - pad.lastMoveTime));
+      pad.lastMoveTime = now;
+      const instVel = step / dt;
+      pad.smoothVel = pad.smoothVel * 0.72 + instVel * 0.28;
+
+      const cfg = PAD_SPEEDS[pad.speedKey] || PAD_SPEEDS.normal;
+      // Smooth S-curve gain from base -> maxMult
+      const t = Math.min(1, pad.smoothVel / (cfg.knee * 2.0));
+      const mult = cfg.base + (cfg.maxMult - cfg.base) * (t * t * (3 - 2 * t));
+
+      pad.pendingDx += dx * mult;
+      pad.pendingDy += dy * mult;
+      schedulePadFlush();
     });
 
     function endPadPointer(e) {
