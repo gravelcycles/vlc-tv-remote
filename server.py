@@ -94,6 +94,12 @@ _auth_lock = threading.Lock()
 _login_failures = {}  # ip -> (count, locked_until)
 _server_port = 8765
 
+# Short TTL caches so high-frequency trackpad moves stay sub-millisecond
+_cache_lock = threading.Lock()
+_cfg_cache = {"mtime": None, "data": None}
+_hostname_cache = {"value": None, "expires": 0.0}
+_vlc_running_cache = {"value": False, "expires": 0.0}
+
 # 10 VLC EQ bands: 60Hz, 170Hz, 310Hz, 600Hz, 1kHz, 3kHz, 6kHz, 12kHz, 14kHz, 16kHz
 SOUND_PRESETS = {
     "dialogue": {
@@ -227,7 +233,15 @@ _mac = _MacBridge()
 # ---------------------------------------------------------------------------
 
 def load_or_create_config():
-    """Load ~/.config/tv-remote/config.json (auto-creating with safe defaults)."""
+    """Load ~/.config/tv-remote/config.json (auto-creating with safe defaults, cached by mtime)."""
+    try:
+        st = CONFIG_PATH.stat()
+        with _cache_lock:
+            if _cfg_cache["data"] is not None and _cfg_cache["mtime"] == st.st_mtime_ns:
+                return _cfg_cache["data"]
+    except OSError:
+        pass
+
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(CONFIG_DIR, 0o700)
@@ -264,6 +278,14 @@ def load_or_create_config():
             os.chmod(CONFIG_PATH, 0o600)
         except OSError:
             pass
+
+    try:
+        mtime = CONFIG_PATH.stat().st_mtime_ns
+    except OSError:
+        mtime = None
+    with _cache_lock:
+        _cfg_cache["mtime"] = mtime
+        _cfg_cache["data"] = cfg
 
     return cfg
 
@@ -346,7 +368,13 @@ def is_private_lan_ip(raw_ip):
 
 
 def get_local_hostname():
-    """Return macOS Bonjour LocalHostName (e.g., My-MacBook)."""
+    """Return macOS Bonjour LocalHostName (e.g., My-MacBook), cached for 60s."""
+    now = time.monotonic()
+    with _cache_lock:
+        if _hostname_cache["value"] and now < _hostname_cache["expires"]:
+            return _hostname_cache["value"]
+
+    result = None
     try:
         out = subprocess.check_output(
             ["scutil", "--get", "LocalHostName"],
@@ -355,11 +383,17 @@ def get_local_hostname():
             timeout=2,
         ).strip()
         if out:
-            return out
+            result = out
     except Exception:
         pass
-    host = socket.gethostname()
-    return host[:-6] if host.endswith(".local") else host
+    if not result:
+        host = socket.gethostname()
+        result = host[:-6] if host.endswith(".local") else host
+
+    with _cache_lock:
+        _hostname_cache["value"] = result
+        _hostname_cache["expires"] = now + 60.0
+    return result
 
 
 def get_lan_ips():
@@ -608,8 +642,14 @@ def search_media(query, limit=80):
 # VLC & macOS System Helpers
 # ---------------------------------------------------------------------------
 
-def is_vlc_running():
-    """Check whether the VLC desktop app is currently running."""
+def is_vlc_running(fresh=False):
+    """Check whether the VLC desktop app is currently running (2s TTL cache for smooth trackpad)."""
+    now = time.monotonic()
+    if not fresh:
+        with _cache_lock:
+            if now < _vlc_running_cache["expires"]:
+                return _vlc_running_cache["value"]
+    running = False
     try:
         res = subprocess.run(
             ["pgrep", "-x", "VLC"],
@@ -618,9 +658,13 @@ def is_vlc_running():
             timeout=1.5,
             check=False,
         )
-        return res.returncode == 0
+        running = (res.returncode == 0)
     except Exception:
-        return False
+        running = False
+    with _cache_lock:
+        _vlc_running_cache["value"] = running
+        _vlc_running_cache["expires"] = now + 2.0
+    return running
 
 
 def vlc_request(params=None):
@@ -1101,7 +1145,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/status":
-            if not is_vlc_running():
+            if not is_vlc_running(fresh=True):
                 self._send_json(200, {"vlcRunning": False, "connected": False})
                 return
             data, err = vlc_request()
