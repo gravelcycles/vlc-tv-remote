@@ -22,7 +22,8 @@ A lightweight, zero-dependency, dark-mode phone remote for controlling **VLC** a
 - **VLC-open gate:** Every remote action (playback, volume, brightness, sleep, trackpad, and movie library) is blocked with `403 Forbidden` unless the VLC desktop app is currently running on your Mac. The server cannot launch VLC remotely.
 - **Passcode unlock + signed session cookie:** Pair your phone once using your VLC HTTP password (or a custom `"pin"` in `~/.config/tv-remote/config.json`). Sessions use an `HttpOnly; SameSite=Strict` HMAC-SHA256 cookie with per-IP brute-force lockout (5 failed tries → 60s cooldown).
 - **Private LAN + DNS-rebinding + CSRF defenses:** Rejects non-LAN client IPs, validates the `Host` header, enforces `Origin` / `Sec-Fetch-Site` / custom `X-Requested-With` headers on all `POST` requests, and sets strict security headers (`CSP`, `X-Frame-Options: DENY`, `nosniff`).
-- **Strict media allowlist:** Only video files inside configured `mediaRoots` can be listed, searched, or played. Symlinks, hidden dotfiles, and `..` path traversals are blocked, and no user input is passed to a shell.
+- **Strict media allowlist + sensitive-path denylist:** Only video files inside configured `mediaRoots` can be listed, searched, or played. Symlinks, dotfiles, `..` traversals, and an explicit denylist (`~/.config`, `~/Library`, `vlcrc`, `config.json`, `~/.ssh`, system dirs, key/config extensions, and `~`/`/` itself) are always blocked—even if `mediaRoots` is misconfigured. No user input is ever passed to a shell.
+- **VLC localhost-only:** Binding VLC to `http-host=127.0.0.1` keeps VLC's own port `8080` completely off the Wi-Fi network so all traffic goes exclusively through this hardened remote.
 - **No arbitrary keyboard input:** The mini trackpad only supports bounded relative mouse motion, clicks, and scrolling—no keystroke injection.
 
 ---
@@ -34,6 +35,7 @@ Quit VLC, add these lines to `~/Library/Preferences/org.videolan.vlc/vlcrc`, and
 
 ```ini
 extraintf=http
+http-host=127.0.0.1
 http-password=yourpassword
 ```
 

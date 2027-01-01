@@ -37,6 +37,42 @@ VIDEO_EXTENSIONS = frozenset({
     ".ts", ".m2ts", ".wmv", ".flv", ".mpg", ".mpeg",
 })
 
+# Explicit defense-in-depth denylist: never browse, search, or open anything inside
+# these paths even if mediaRoots is ever misconfigured.
+_HOME = Path.home().resolve()
+DENIED_ROOTS = tuple(
+    p.resolve(strict=False)
+    for p in (
+        CONFIG_DIR,
+        VLCRC_PATH.parent,
+        _HOME / "Library",
+        _HOME / ".config",
+        _HOME / ".local",
+        _HOME / ".ssh",
+        _HOME / ".gnupg",
+        _HOME / ".aws",
+        _HOME / ".kube",
+        Path("/etc"),
+        Path("/private"),
+        Path("/var"),
+        Path("/System"),
+        Path("/Library"),
+        Path("/usr"),
+        Path("/bin"),
+        Path("/sbin"),
+        Path("/dev"),
+        Path("/Applications"),
+    )
+)
+DENIED_FILENAMES = frozenset({
+    "vlcrc", "config.json", ".env", ".netrc", ".zsh_history", ".bash_history",
+    "id_rsa", "id_ed25519", "id_ecdsa", "authorized_keys", "known_hosts",
+})
+DENIED_EXTENSIONS = frozenset({
+    ".json", ".plist", ".pem", ".key", ".p12", ".pfx", ".kdbx", ".keychain",
+    ".keychain-db", ".sqlite", ".db", ".env", ".sh", ".command", ".py",
+})
+
 SESSION_COOKIE_NAME = "tv_remote_session"
 SESSION_TTL_SECONDS = 30 * 24 * 3600  # 30 days
 MAX_BODY_BYTES = 16 * 1024
@@ -497,8 +533,25 @@ def is_allowed_host_header(host_header, port):
 # Media Library Allowlist & Safe Path Resolution
 # ---------------------------------------------------------------------------
 
+def is_denied_path(resolved_path):
+    """Return True if resolved_path hits any denied system/config/credential location."""
+    p = resolved_path.resolve(strict=False)
+    # Reject filesystem root or entire home directory as a browsable target
+    if p == Path("/") or p == _HOME:
+        return True
+    for denied in DENIED_ROOTS:
+        if p == denied or p.is_relative_to(denied):
+            return True
+    name_lower = p.name.lower()
+    if name_lower.startswith(".") or name_lower in DENIED_FILENAMES:
+        return True
+    if p.is_file() and p.suffix.lower() in DENIED_EXTENSIONS:
+        return True
+    return False
+
+
 def get_media_roots():
-    """Return resolved existing allowlisted media root directories."""
+    """Return resolved existing allowlisted media root directories (excluding denied paths)."""
     env_dirs = os.environ.get("TV_REMOTE_MEDIA_DIRS")
     if env_dirs:
         raw_roots = [p.strip() for p in env_dirs.split(":") if p.strip()]
@@ -509,7 +562,7 @@ def get_media_roots():
     for raw in raw_roots:
         try:
             p = Path(os.path.expanduser(raw)).resolve(strict=True)
-            if p.is_dir():
+            if p.is_dir() and not is_denied_path(p):
                 roots.append(p)
         except OSError:
             continue
@@ -533,7 +586,7 @@ def resolve_safe_media_path(root_idx, rel_path, require_video_file=False):
     except OSError:
         return None, "File or folder not found."
 
-    if not resolved.is_relative_to(root):
+    if not resolved.is_relative_to(root) or is_denied_path(resolved):
         return None, "Access outside allowed media folders is blocked."
 
     # Block hidden files/folders inside the root
@@ -579,7 +632,7 @@ def list_media_directory(root_idx, rel_path=""):
             continue
         try:
             resolved = entry.resolve(strict=True)
-            if not resolved.is_relative_to(root):
+            if not resolved.is_relative_to(root) or is_denied_path(resolved):
                 continue
         except OSError:
             continue
@@ -642,7 +695,7 @@ def search_media(query, limit=80):
                     continue
                 try:
                     resolved = full.resolve(strict=True)
-                    if not resolved.is_relative_to(root):
+                    if not resolved.is_relative_to(root) or is_denied_path(resolved):
                         continue
                 except OSError:
                     continue
