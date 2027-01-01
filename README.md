@@ -68,10 +68,9 @@ This copies the app to `~/.local/share/tv-remote` and registers `~/Library/Launc
 
 *(Or run manually anytime with `python3 server.py` or by double-clicking `start.command`.)*
 
-### 3. Optional macOS Permissions (for Trackpad & `~/Documents`)
-macOS protects synthetic mouse input and the `~/Documents` folder for background `LaunchAgent` processes:
-- **Mini Trackpad:** Add your Python binary (check `python3 -c 'import os,sys; print(os.path.realpath(sys.executable))'`) under **System Settings → Privacy & Security → Accessibility**.
-- **Movies in `~/Documents/movies`:** Add that same Python binary under **System Settings → Privacy & Security → Full Disk Access** *(or move your movies to `~/Movies`, which macOS does not restrict, and update `mediaRoots` in `~/.config/tv-remote/config.json`)*.
+### 3. Optional macOS Permissions (for Trackpad & Media Folders)
+- **Mini Trackpad (scoped to a tiny dedicated binary):** `./install.sh` compiles [pad.c](pad.c) into `~/.local/share/tv-remote/tv-remote-pad`—a minimal mouse-only helper listening on a `0600` local Unix socket (`~/.config/tv-remote/pad.sock`) that cannot run commands or type keys. Add **`~/.local/share/tv-remote/tv-remote-pad`** (not Python!) under **System Settings → Privacy & Security → Accessibility**.
+- **Movies folder:** macOS does not restrict `~/Movies`, so putting `"mediaRoots": ["~/Movies"]` in `~/.config/tv-remote/config.json` works with zero Full Disk Access permissions. If you instead browse a TCC-protected folder like `~/Documents/movies`, grant Full Disk Access to Python or move your movies into `~/Movies`.
 
 ### 4. Configuration (`~/.config/tv-remote/config.json`)
 Auto-created on first run (`chmod 600`):

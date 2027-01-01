@@ -28,6 +28,7 @@ BASE_DIR = Path(__file__).resolve().parent
 VLCRC_PATH = Path.home() / "Library" / "Preferences" / "org.videolan.vlc" / "vlcrc"
 CONFIG_DIR = Path.home() / ".config" / "tv-remote"
 CONFIG_PATH = CONFIG_DIR / "config.json"
+PAD_SOCK_PATH = CONFIG_DIR / "pad.sock"
 
 VLC_MAX_RAW_VOLUME = 512  # 256 = 100%, 512 = 200%
 VLC_100_RAW_VOLUME = 256
@@ -107,39 +108,15 @@ SOUND_PRESETS = {
 
 
 # ---------------------------------------------------------------------------
-# macOS Native Bridges (DisplayServices Brightness + CoreGraphics Trackpad)
+# macOS Native Bridges (DisplayServices Brightness + tv-remote-pad Helper)
 # ---------------------------------------------------------------------------
 
-class _CGPoint(ctypes.Structure):
-    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
-
-
-class _CGSize(ctypes.Structure):
-    _fields_ = [("width", ctypes.c_double), ("height", ctypes.c_double)]
-
-
-class _CGRect(ctypes.Structure):
-    _fields_ = [("origin", _CGPoint), ("size", _CGSize)]
-
-
 class _MacBridge:
-    """Lazy wrapper around CoreGraphics, ApplicationServices, and DisplayServices."""
-
-    kCGEventLeftMouseDown = 1
-    kCGEventLeftMouseUp = 2
-    kCGEventRightMouseDown = 3
-    kCGEventRightMouseUp = 4
-    kCGEventMouseMoved = 5
-    kCGMouseButtonLeft = 0
-    kCGMouseButtonRight = 1
-    kCGHIDEventTap = 0
-    kCGMouseEventClickState = 1
-    kCGScrollEventUnitPixel = 0
+    """Brightness via DisplayServices + trackpad via dedicated tv-remote-pad socket."""
 
     def __init__(self):
         self.cg = None
         self.ds = None
-        self.app_svc = None
         self._load()
 
     def _load(self):
@@ -155,26 +132,6 @@ class _MacBridge:
             cg.CGGetOnlineDisplayList.restype = ctypes.c_int
             cg.CGDisplayIsBuiltin.argtypes = [ctypes.c_uint32]
             cg.CGDisplayIsBuiltin.restype = ctypes.c_bool
-            cg.CGDisplayBounds.argtypes = [ctypes.c_uint32]
-            cg.CGDisplayBounds.restype = _CGRect
-
-            cg.CGEventCreate.argtypes = [ctypes.c_void_p]
-            cg.CGEventCreate.restype = ctypes.c_void_p
-            cg.CGEventGetLocation.argtypes = [ctypes.c_void_p]
-            cg.CGEventGetLocation.restype = _CGPoint
-            cg.CGEventCreateMouseEvent.argtypes = [
-                ctypes.c_void_p, ctypes.c_uint32, _CGPoint, ctypes.c_uint32
-            ]
-            cg.CGEventCreateMouseEvent.restype = ctypes.c_void_p
-            cg.CGEventSetIntegerValueField.argtypes = [
-                ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int64
-            ]
-            cg.CGEventCreateScrollWheelEvent.argtypes = [
-                ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int32, ctypes.c_int32
-            ]
-            cg.CGEventCreateScrollWheelEvent.restype = ctypes.c_void_p
-            cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
-            cg.CFRelease.argtypes = [ctypes.c_void_p]
             self.cg = cg
         except Exception:
             self.cg = None
@@ -192,15 +149,6 @@ class _MacBridge:
             self.ds = ds
         except Exception:
             self.ds = None
-
-        try:
-            app_svc = ctypes.cdll.LoadLibrary(
-                "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
-            )
-            app_svc.AXIsProcessTrusted.restype = ctypes.c_bool
-            self.app_svc = app_svc
-        except Exception:
-            self.app_svc = None
 
     def _online_displays(self):
         if not self.cg:
@@ -239,98 +187,36 @@ class _MacBridge:
             return None, False
         return self.get_brightness()
 
+    def _pad_cmd(self, line):
+        if not PAD_SOCK_PATH.exists():
+            return None
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(0.6)
+                s.connect(str(PAD_SOCK_PATH))
+                s.sendall((line + "\n").encode("ascii"))
+                resp = s.recv(128).decode("ascii", "ignore").strip()
+                return resp
+        except OSError:
+            return None
+
     def is_trackpad_trusted(self):
-        if not self.app_svc:
-            return False
-        try:
-            return bool(self.app_svc.AXIsProcessTrusted())
-        except Exception:
-            return False
-
-    def _desktop_bounds(self):
-        displays = self._online_displays()
-        if not displays or not self.cg:
-            return (0.0, 0.0, 1440.0, 900.0)
-        min_x = min_y = float("inf")
-        max_x = max_y = float("-inf")
-        for did in displays:
-            rect = self.cg.CGDisplayBounds(did)
-            min_x = min(min_x, rect.origin.x)
-            min_y = min(min_y, rect.origin.y)
-            max_x = max(max_x, rect.origin.x + rect.size.width)
-            max_y = max(max_y, rect.origin.y + rect.size.height)
-        return (min_x, min_y, max_x - 1.0, max_y - 1.0)
-
-    def _current_cursor(self):
-        ev = self.cg.CGEventCreate(None)
-        try:
-            return self.cg.CGEventGetLocation(ev)
-        finally:
-            if ev:
-                self.cg.CFRelease(ev)
-
-    def _post_mouse(self, ev_type, pt, button, click_state=1):
-        ev = self.cg.CGEventCreateMouseEvent(None, ev_type, pt, button)
-        if not ev:
-            return
-        try:
-            if click_state > 1:
-                self.cg.CGEventSetIntegerValueField(
-                    ev, self.kCGMouseEventClickState, click_state
-                )
-            self.cg.CGEventPost(self.kCGHIDEventTap, ev)
-        finally:
-            self.cg.CFRelease(ev)
+        return self._pad_cmd("PING") == "OK 1"
 
     def move_relative(self, dx, dy):
-        if not self.cg or not self.is_trackpad_trusted():
-            return False
         dx = max(-200.0, min(200.0, float(dx)))
         dy = max(-200.0, min(200.0, float(dy)))
-        cur = self._current_cursor()
-        min_x, min_y, max_x, max_y = self._desktop_bounds()
-        nx = max(min_x, min(max_x, cur.x + dx))
-        ny = max(min_y, min(max_y, cur.y + dy))
-        self._post_mouse(
-            self.kCGEventMouseMoved, _CGPoint(nx, ny), self.kCGMouseButtonLeft
-        )
-        return True
+        return self._pad_cmd(f"MOVE {dx:.2f} {dy:.2f}") == "OK"
 
     def click(self, kind="left"):
-        if not self.cg or not self.is_trackpad_trusted():
+        if kind not in ("left", "right", "double"):
             return False
-        pt = self._current_cursor()
-        if kind == "right":
-            self._post_mouse(self.kCGEventRightMouseDown, pt, self.kCGMouseButtonRight)
-            time.sleep(0.015)
-            self._post_mouse(self.kCGEventRightMouseUp, pt, self.kCGMouseButtonRight)
-        elif kind == "double":
-            self._post_mouse(self.kCGEventLeftMouseDown, pt, self.kCGMouseButtonLeft, 1)
-            self._post_mouse(self.kCGEventLeftMouseUp, pt, self.kCGMouseButtonLeft, 1)
-            time.sleep(0.03)
-            self._post_mouse(self.kCGEventLeftMouseDown, pt, self.kCGMouseButtonLeft, 2)
-            self._post_mouse(self.kCGEventLeftMouseUp, pt, self.kCGMouseButtonLeft, 2)
-        else:
-            self._post_mouse(self.kCGEventLeftMouseDown, pt, self.kCGMouseButtonLeft)
-            time.sleep(0.015)
-            self._post_mouse(self.kCGEventLeftMouseUp, pt, self.kCGMouseButtonLeft)
-        return True
+        return self._pad_cmd(f"CLICK {kind}") == "OK"
 
     def scroll(self, dy, dx=0):
-        if not self.cg or not self.is_trackpad_trusted():
-            return False
-        dy = int(max(-120, min(120, round(float(dy)))))
-        dx = int(max(-120, min(120, round(float(dx)))))
-        ev = self.cg.CGEventCreateScrollWheelEvent(
-            None, self.kCGScrollEventUnitPixel, 2, dy, dx
-        )
-        if not ev:
-            return False
-        try:
-            self.cg.CGEventPost(self.kCGHIDEventTap, ev)
-        finally:
-            self.cg.CFRelease(ev)
-        return True
+        dy = max(-120.0, min(120.0, float(dy)))
+        dx = max(-120.0, min(120.0, float(dx)))
+        return self._pad_cmd(f"SCROLL {dy:.2f} {dx:.2f}") == "OK"
 
 
 _mac = _MacBridge()
@@ -1506,7 +1392,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if not ok:
                 self._send_json(
                     403,
-                    {"error": "Enable Accessibility permission for Python on your Mac.", "trackpadReady": False},
+                    {"error": "Enable Accessibility permission for tv-remote-pad on your Mac.", "trackpadReady": False},
                 )
                 return
             self._send_json(200, {"ok": True})
@@ -1521,7 +1407,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if not ok:
                 self._send_json(
                     403,
-                    {"error": "Enable Accessibility permission for Python on your Mac.", "trackpadReady": False},
+                    {"error": "Enable Accessibility permission for tv-remote-pad on your Mac.", "trackpadReady": False},
                 )
                 return
             self._send_json(200, {"ok": True})
@@ -1538,7 +1424,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if not ok:
                 self._send_json(
                     403,
-                    {"error": "Enable Accessibility permission for Python on your Mac.", "trackpadReady": False},
+                    {"error": "Enable Accessibility permission for tv-remote-pad on your Mac.", "trackpadReady": False},
                 )
                 return
             self._send_json(200, {"ok": True})
