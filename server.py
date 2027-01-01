@@ -942,6 +942,12 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
 # ---------------------------------------------------------------------------
 
 class RemoteHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(15.0)
+
     def log_message(self, format, *args):
         # Avoid logging noisy trackpad move spam; log everything else
         msg = format % args

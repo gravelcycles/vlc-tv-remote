@@ -1047,6 +1047,17 @@
           <button id="padDoubleBtn" class="pad-btn" type="button">Double</button>
           <button id="padRightBtn" class="pad-btn" type="button">Right Click</button>
         </div>
+
+        <div class="card">
+          <div class="control-row" style="margin-bottom: 10px;">
+            <span class="control-label">Cursor Speed</span>
+          </div>
+          <div class="segmented-3" role="group" aria-label="Trackpad speed">
+            <button id="padSlow" type="button" aria-pressed="false">Slow</button>
+            <button id="padMed" type="button" aria-pressed="true">Normal</button>
+            <button id="padFast" type="button" aria-pressed="false">Fast</button>
+          </div>
+        </div>
       </div>
     </div>
   </main>
@@ -1124,6 +1135,9 @@
       padLeftBtn: $("padLeftBtn"),
       padDoubleBtn: $("padDoubleBtn"),
       padRightBtn: $("padRightBtn"),
+      padSlow: $("padSlow"),
+      padMed: $("padMed"),
+      padFast: $("padFast"),
       toast: $("toast"),
     };
 
@@ -1763,7 +1777,13 @@
       runSearch("");
     });
 
-    // --- Mini Trackpad (1-finger move/tap, 2-finger scroll/right-click) ---
+    // --- Mini Trackpad (1-finger move/tap with acceleration, 2-finger scroll/right-click) ---
+    const PAD_SPEEDS = {
+      slow: { base: 2.0, accel: 0.10, maxMult: 5.0 },
+      normal: { base: 3.4, accel: 0.18, maxMult: 8.5 },
+      fast: { base: 5.0, accel: 0.28, maxMult: 12.0 },
+    };
+
     const pad = {
       pointers: new Map(),
       startTime: 0,
@@ -1773,30 +1793,49 @@
       pendingDx: 0,
       pendingDy: 0,
       pendingScrollY: 0,
-      rafScheduled: false,
-      sensitivity: 1.85,
+      inFlight: false,
+      speedKey: localStorage.getItem("padSpeed") || "normal",
     };
+    if (!PAD_SPEEDS[pad.speedKey]) pad.speedKey = "normal";
 
-    function flushPadMotion() {
-      pad.rafScheduled = false;
-      if (Math.abs(pad.pendingDx) >= 0.5 || Math.abs(pad.pendingDy) >= 0.5) {
-        const dx = pad.pendingDx;
-        const dy = pad.pendingDy;
-        pad.pendingDx = 0;
-        pad.pendingDy = 0;
-        api("/api/trackpad/move", { dx, dy });
-      }
-      if (Math.abs(pad.pendingScrollY) >= 1) {
-        const dy = pad.pendingScrollY;
-        pad.pendingScrollY = 0;
-        api("/api/trackpad/scroll", { dy });
-      }
+    function setPadSpeed(key) {
+      if (!PAD_SPEEDS[key]) return;
+      pad.speedKey = key;
+      localStorage.setItem("padSpeed", key);
+      els.padSlow.setAttribute("aria-pressed", String(key === "slow"));
+      els.padMed.setAttribute("aria-pressed", String(key === "normal"));
+      els.padFast.setAttribute("aria-pressed", String(key === "fast"));
     }
+    setPadSpeed(pad.speedKey);
 
-    function schedulePadFlush() {
-      if (!pad.rafScheduled) {
-        pad.rafScheduled = true;
-        requestAnimationFrame(flushPadMotion);
+    els.padSlow.addEventListener("click", () => setPadSpeed("slow"));
+    els.padMed.addEventListener("click", () => setPadSpeed("normal"));
+    els.padFast.addEventListener("click", () => setPadSpeed("fast"));
+
+    async function flushPadQueue() {
+      if (pad.inFlight) return;
+      pad.inFlight = true;
+      try {
+        while (
+          Math.abs(pad.pendingDx) >= 0.5 ||
+          Math.abs(pad.pendingDy) >= 0.5 ||
+          Math.abs(pad.pendingScrollY) >= 1
+        ) {
+          if (Math.abs(pad.pendingDx) >= 0.5 || Math.abs(pad.pendingDy) >= 0.5) {
+            const dx = Math.max(-195, Math.min(195, pad.pendingDx));
+            const dy = Math.max(-195, Math.min(195, pad.pendingDy));
+            pad.pendingDx -= dx;
+            pad.pendingDy -= dy;
+            await api("/api/trackpad/move", { dx, dy });
+          }
+          if (Math.abs(pad.pendingScrollY) >= 1) {
+            const dy = Math.max(-115, Math.min(115, pad.pendingScrollY));
+            pad.pendingScrollY -= dy;
+            await api("/api/trackpad/scroll", { dy });
+          }
+        }
+      } finally {
+        pad.inFlight = false;
       }
     }
 
@@ -1821,17 +1860,20 @@
       const dy = e.clientY - prev.y;
       prev.x = e.clientX;
       prev.y = e.clientY;
-      pad.movedDist += Math.hypot(dx, dy);
+      const step = Math.hypot(dx, dy);
+      pad.movedDist += step;
 
       if (pad.pointers.size >= 2) {
         // Two-finger scroll
-        pad.pendingScrollY += dy * 1.4;
-        schedulePadFlush();
+        pad.pendingScrollY += dy * 2.6;
+        flushPadQueue();
       } else {
-        // Single-finger cursor move
-        pad.pendingDx += dx * pad.sensitivity;
-        pad.pendingDy += dy * pad.sensitivity;
-        schedulePadFlush();
+        // Single-finger cursor move with velocity-based acceleration
+        const cfg = PAD_SPEEDS[pad.speedKey] || PAD_SPEEDS.normal;
+        const mult = Math.min(cfg.maxMult, cfg.base + step * cfg.accel);
+        pad.pendingDx += dx * mult;
+        pad.pendingDy += dy * mult;
+        flushPadQueue();
       }
     });
 
