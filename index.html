@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TV Remote">
+  <meta name="theme-color" content="#0b0d12">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="manifest" href="/manifest.json">
+  <title>TV Remote</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0d12;
+      --surface: #141822;
+      --surface-raised: #1c2230;
+      --surface-active: #273044;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f3f5f9;
+      --text-muted: #8b95a8;
+      --accent: #ff8a00;
+      --accent-hover: #ff9c26;
+      --accent-ink: #0b0d12;
+      --ok: #30d158;
+      --warn: #ff453a;
+      --radius-lg: 24px;
+      --radius-md: 16px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      overscroll-behavior: none;
+    }
+
+    body {
+      display: flex;
+      justify-content: center;
+      padding:
+        max(16px, env(safe-area-inset-top))
+        max(16px, env(safe-area-inset-right))
+        max(20px, env(safe-area-inset-bottom))
+        max(16px, env(safe-area-inset-left));
+    }
+
+    main {
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      justify-content: space-between;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      border: 1px solid var(--border);
+      background: var(--surface-raised);
+      cursor: pointer;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: transform 0.08s ease, background-color 0.12s ease, opacity 0.12s ease;
+    }
+
+    button:active {
+      transform: scale(0.95);
+      background: var(--surface-active);
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Header & Now Playing */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: 0.01em;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .dot.live { background: var(--ok); box-shadow: 0 0 8px rgba(48, 209, 88, 0.6); }
+    .dot.paused { background: var(--accent); }
+    .dot.offline { background: var(--warn); }
+
+    .fs-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--surface-raised);
+    }
+
+    .fs-btn.active {
+      color: var(--accent);
+      border-color: rgba(255, 138, 0, 0.4);
+    }
+
+    .title {
+      margin: 0 0 14px;
+      font-size: 18px;
+      font-weight: 650;
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .title.muted {
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    /* Sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 28px;
+      background: transparent;
+      cursor: pointer;
+      touch-action: pan-y;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--surface-active);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      margin-top: -8px;
+      border-radius: 50%;
+      background: var(--text);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    }
+
+    input[type="range"]::-moz-range-track {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--surface-active);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+      border: none;
+      border-radius: 50%;
+      background: var(--text);
+    }
+
+    .time-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Playback Controls */
+    .transport {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      justify-items: center;
+      gap: 16px;
+      padding: 14px 0;
+    }
+
+    .skip-btn {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--text);
+    }
+
+    .play-btn {
+      width: 112px;
+      height: 112px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: var(--accent-ink);
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 10px 30px rgba(255, 138, 0, 0.28);
+    }
+
+    .play-btn:active {
+      background: var(--accent-hover);
+      transform: scale(0.94);
+    }
+
+    /* Volume Card */
+    .vol-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .segmented {
+      display: inline-grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--bg);
+      padding: 3px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+
+    .segmented button {
+      border: none;
+      background: transparent;
+      padding: 7px 14px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--text-muted);
+    }
+
+    .segmented button[aria-pressed="true"] {
+      background: var(--surface-active);
+      color: var(--text);
+    }
+
+    .vol-readout {
+      font-size: 22px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      min-width: 64px;
+      text-align: right;
+    }
+
+    .vol-readout.muted {
+      color: var(--warn);
+    }
+
+    .vol-buttons {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .vol-step {
+      height: 82px;
+      border-radius: var(--radius-md);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      font-weight: 500;
+    }
+
+    .mute-btn {
+      width: 68px;
+      height: 82px;
+      border-radius: var(--radius-md);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+    }
+
+    .mute-btn.active {
+      color: var(--warn);
+      border-color: rgba(255, 69, 58, 0.45);
+      background: rgba(255, 69, 58, 0.12);
+    }
+
+    /* Offline Banner */
+    .offline-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(255, 69, 58, 0.12);
+      border: 1px solid rgba(255, 69, 58, 0.35);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+
+    .offline-bar.visible {
+      display: flex;
+    }
+
+    .launch-btn {
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 650;
+      background: var(--accent);
+      color: var(--accent-ink);
+      border: none;
+      white-space: nowrap;
+    }
+
+    /* Subtitles & Sound Card */
+    .extras {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .control-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .control-label {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .sub-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      justify-content: flex-end;
+      min-width: 0;
+    }
+
+    .cc-toggle {
+      padding: 8px 12px;
+      border-radius: 11px;
+      font-size: 13px;
+      font-weight: 650;
+      white-space: nowrap;
+      color: var(--text-muted);
+    }
+
+    .cc-toggle.active {
+      color: var(--accent);
+      border-color: rgba(255, 138, 0, 0.45);
+      background: rgba(255, 138, 0, 0.12);
+    }
+
+    .select-wrap {
+      position: relative;
+      flex: 1;
+      max-width: 190px;
+      min-width: 0;
+    }
+
+    select {
+      width: 100%;
+      appearance: none;
+      -webkit-appearance: none;
+      background: var(--surface-raised);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 8px 28px 8px 11px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 550;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    select:disabled {
+      opacity: 0.45;
+    }
+
+    .select-wrap::after {
+      content: "▾";
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 12px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+    }
+
+    .segmented-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: var(--bg);
+      padding: 3px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      width: 100%;
+    }
+
+    .segmented-3 button {
+      border: none;
+      background: transparent;
+      padding: 8px 6px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--text-muted);
+    }
+
+    .segmented-3 button[aria-pressed="true"] {
+      background: var(--surface-active);
+      color: var(--text);
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 650;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(48, 209, 88, 0.14);
+      color: var(--ok);
+      border: 1px solid rgba(48, 209, 88, 0.3);
+    }
+
+    .tone-box {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      padding-top: 2px;
+    }
+
+    .tone-box.visible {
+      display: flex;
+    }
+
+    .tone-row {
+      display: grid;
+      grid-template-columns: 48px 1fr 48px;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .tone-val {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    svg {
+      display: block;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <!-- Offline notice -->
+    <div id="offlineBar" class="offline-bar" role="status" aria-live="polite">
+      <span id="offlineMsg">VLC isn't running on your Mac.</span>
+      <button id="launchBtn" class="launch-btn" type="button">Open VLC</button>
+    </div>
+
+    <!-- Now Playing -->
+    <section class="card" aria-label="Now Playing">
+      <div class="status-row">
+        <span class="pill">
+          <span id="statusDot" class="dot"></span>
+          <span id="statusText">Connecting…</span>
+        </span>
+        <button id="fsBtn" class="fs-btn" type="button" aria-label="Toggle fullscreen">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+          </svg>
+          <span>Fullscreen</span>
+        </button>
+      </div>
+
+      <h1 id="mediaTitle" class="title muted">Nothing playing</h1>
+
+      <input id="seekSlider" type="range" min="0" max="100" value="0" aria-label="Playback position">
+      <div class="time-row">
+        <span id="timeElapsed">0:00</span>
+        <span id="timeTotal">0:00</span>
+      </div>
+    </section>
+
+    <!-- Main Playback Controls -->
+    <section class="transport" aria-label="Playback controls">
+      <button id="backBtn" class="skip-btn" type="button" aria-label="Rewind 10 seconds">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+        </svg>
+        <span>10s</span>
+      </button>
+
+      <button id="playBtn" class="play-btn" type="button" aria-label="Play or pause">
+        <svg id="playIcon" width="44" height="44" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M7 5.5v13l11-6.5z"/>
+        </svg>
+      </button>
+
+      <button id="fwdBtn" class="skip-btn" type="button" aria-label="Forward 10 seconds">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>
+        </svg>
+        <span>10s</span>
+      </button>
+    </section>
+
+    <!-- Volume Controls -->
+    <section class="card" aria-label="Volume controls">
+      <div class="vol-header">
+        <div class="segmented" role="group" aria-label="Volume target">
+          <button id="modeVlc" type="button" aria-pressed="true">VLC</button>
+          <button id="modeMac" type="button" aria-pressed="false">Mac</button>
+        </div>
+        <div id="volReadout" class="vol-readout">--%</div>
+      </div>
+
+      <input id="volSlider" type="range" min="0" max="200" value="100" aria-label="Volume level">
+
+      <div class="vol-buttons">
+        <button id="volDown" class="vol-step" type="button" aria-label="Volume down">−</button>
+        <button id="muteBtn" class="mute-btn" type="button" aria-label="Toggle mute">
+          <svg id="muteIcon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+        </button>
+        <button id="volUp" class="vol-step" type="button" aria-label="Volume up">+</button>
+      </div>
+    </section>
+
+    <!-- Subtitles & Sound Controls -->
+    <section class="card extras" aria-label="Subtitles and sound">
+      <div class="control-row">
+        <span class="control-label">Subtitles</span>
+        <div class="sub-controls">
+          <button id="subToggle" class="cc-toggle" type="button" aria-label="Toggle subtitles">CC</button>
+          <div class="select-wrap">
+            <select id="subSelect" aria-label="Subtitle track">
+              <option value="-1">Off</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div id="audioTrackRow" class="control-row hidden">
+        <span class="control-label">Audio Track</span>
+        <div class="sub-controls">
+          <div class="select-wrap">
+            <select id="audioSelect" aria-label="Audio track"></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="control-row">
+        <span class="control-label">Sound Mode</span>
+        <span id="compBadge" class="badge hidden">Compressor ON</span>
+      </div>
+
+      <div class="segmented-3" role="group" aria-label="Sound mode">
+        <button id="soundNormal" type="button" aria-pressed="true">Normal</button>
+        <button id="soundDialogue" type="button" aria-pressed="false">Dialogue</button>
+        <button id="soundNight" type="button" aria-pressed="false">Night</button>
+      </div>
+
+      <div id="toneBox" class="tone-box">
+        <div class="tone-row">
+          <span>Bass</span>
+          <input id="bassSlider" type="range" min="-16" max="6" step="1" value="-9" aria-label="Bass level">
+          <span id="bassVal" class="tone-val">-9 dB</span>
+        </div>
+        <div class="tone-row">
+          <span>Voice</span>
+          <input id="voiceSlider" type="range" min="-6" max="10" step="1" value="5" aria-label="Voice clarity level">
+          <span id="voiceVal" class="tone-val">+5 dB</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    const els = {
+      offlineBar: $("offlineBar"),
+      offlineMsg: $("offlineMsg"),
+      launchBtn: $("launchBtn"),
+      statusDot: $("statusDot"),
+      statusText: $("statusText"),
+      fsBtn: $("fsBtn"),
+      mediaTitle: $("mediaTitle"),
+      seekSlider: $("seekSlider"),
+      timeElapsed: $("timeElapsed"),
+      timeTotal: $("timeTotal"),
+      playBtn: $("playBtn"),
+      playIcon: $("playIcon"),
+      backBtn: $("backBtn"),
+      fwdBtn: $("fwdBtn"),
+      modeVlc: $("modeVlc"),
+      modeMac: $("modeMac"),
+      volReadout: $("volReadout"),
+      volSlider: $("volSlider"),
+      volDown: $("volDown"),
+      volUp: $("volUp"),
+      muteBtn: $("muteBtn"),
+      muteIcon: $("muteIcon"),
+      subToggle: $("subToggle"),
+      subSelect: $("subSelect"),
+      audioTrackRow: $("audioTrackRow"),
+      audioSelect: $("audioSelect"),
+      compBadge: $("compBadge"),
+      soundNormal: $("soundNormal"),
+      soundDialogue: $("soundDialogue"),
+      soundNight: $("soundNight"),
+      toneBox: $("toneBox"),
+      bassSlider: $("bassSlider"),
+      bassVal: $("bassVal"),
+      voiceSlider: $("voiceSlider"),
+      voiceVal: $("voiceVal"),
+    };
+
+    const PLAY_SVG = '<path d="M7 5.5v13l11-6.5z"/>';
+    const PAUSE_SVG = '<rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/>';
+    const VOL_ON_SVG = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>';
+    const VOL_MUTE_SVG = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>';
+
+    const state = {
+      volMode: localStorage.getItem("volMode") === "mac" ? "mac" : "vlc",
+      data: null,
+      draggingSeek: false,
+      draggingVol: false,
+      draggingTone: false,
+      volSendTimer: null,
+      toneSendTimer: null,
+      pollTimer: null,
+      lastSubSig: "",
+      lastAudioSig: "",
+    };
+
+    function formatTime(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const pad = (n) => String(n).padStart(2, "0");
+      return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+    }
+
+    async function api(path, body = null) {
+      const opts = body === null
+        ? { method: "GET" }
+        : {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          };
+      const res = await fetch(path, opts);
+      return res.json();
+    }
+
+    function applyState(incoming) {
+      if (!incoming) return;
+      if (state.data && incoming.mac === null) {
+        incoming.mac = state.data.mac;
+      }
+      state.data = Object.assign({}, state.data || {}, incoming);
+      render();
+    }
+
+    function render() {
+      const d = state.data;
+      if (!d) return;
+
+      // Offline bar & status dot
+      if (!d.connected) {
+        els.offlineBar.classList.add("visible");
+        els.offlineMsg.textContent = d.error || "VLC is not running.";
+        els.statusDot.className = "dot offline";
+        els.statusText.textContent = "VLC Offline";
+      } else {
+        els.offlineBar.classList.remove("visible");
+        if (d.state === "playing") {
+          els.statusDot.className = "dot live";
+          els.statusText.textContent = "Playing";
+        } else if (d.state === "paused") {
+          els.statusDot.className = "dot paused";
+          els.statusText.textContent = "Paused";
+        } else {
+          els.statusDot.className = "dot";
+          els.statusText.textContent = "Stopped";
+        }
+      }
+
+      // Fullscreen
+      els.fsBtn.classList.toggle("active", Boolean(d.fullscreen));
+
+      // Title
+      if (d.title) {
+        els.mediaTitle.textContent = d.title;
+        els.mediaTitle.classList.remove("muted");
+      } else {
+        els.mediaTitle.textContent = d.connected ? "No video loaded" : "Open VLC to start";
+        els.mediaTitle.classList.add("muted");
+      }
+
+      // Play / Pause icon
+      const isPlaying = d.connected && d.state === "playing";
+      els.playIcon.innerHTML = isPlaying ? PAUSE_SVG : PLAY_SVG;
+      els.playBtn.setAttribute("aria-label", isPlaying ? "Pause" : "Play");
+
+      // Seek bar
+      if (!state.draggingSeek) {
+        const len = d.length || 0;
+        els.seekSlider.max = len > 0 ? String(len) : "100";
+        els.seekSlider.value = len > 0 ? String(Math.min(d.time || 0, len)) : "0";
+        els.seekSlider.disabled = !d.connected || len <= 0;
+        els.timeElapsed.textContent = formatTime(d.time || 0);
+        els.timeTotal.textContent = formatTime(len);
+      }
+
+      // Volume mode & readout
+      const isMac = state.volMode === "mac";
+      els.modeVlc.setAttribute("aria-pressed", String(!isMac));
+      els.modeMac.setAttribute("aria-pressed", String(isMac));
+      els.volSlider.max = isMac ? "100" : "200";
+
+      const vol = isMac ? (d.mac?.volume ?? null) : (d.connected ? d.vlcVolume : null);
+      const muted = isMac ? Boolean(d.mac?.muted) : Boolean(d.vlcMuted);
+
+      if (vol === null) {
+        els.volReadout.textContent = "--%";
+        els.volReadout.classList.remove("muted");
+      } else {
+        els.volReadout.textContent = muted ? "Muted" : `${vol}%`;
+        els.volReadout.classList.toggle("muted", muted);
+        if (!state.draggingVol) {
+          els.volSlider.value = String(vol);
+        }
+      }
+
+      els.muteBtn.classList.toggle("active", muted);
+      els.muteIcon.innerHTML = muted ? VOL_MUTE_SVG : VOL_ON_SVG;
+
+      // Subtitles
+      const subs = Array.isArray(d.subtitles) ? d.subtitles : [];
+      const subSig = JSON.stringify(subs);
+      if (subSig !== state.lastSubSig) {
+        state.lastSubSig = subSig;
+        els.subSelect.textContent = "";
+        const offOpt = document.createElement("option");
+        offOpt.value = "-1";
+        offOpt.textContent = subs.length ? "Off" : "No subtitles";
+        els.subSelect.appendChild(offOpt);
+        subs.forEach((t, idx) => {
+          const opt = document.createElement("option");
+          opt.value = String(t.id);
+          opt.textContent = `${idx + 1}. ${t.label}`;
+          els.subSelect.appendChild(opt);
+        });
+      }
+      const hasSubs = d.connected && subs.length > 0;
+      els.subSelect.disabled = !hasSubs;
+      els.subToggle.disabled = !hasSubs;
+      if (hasSubs) {
+        if (d.selectedSubtitle === -1) {
+          els.subSelect.value = "-1";
+          els.subToggle.classList.remove("active");
+          els.subToggle.textContent = "Off";
+        } else if (d.selectedSubtitle !== null && d.selectedSubtitle !== undefined) {
+          els.subSelect.value = String(d.selectedSubtitle);
+          els.subToggle.classList.add("active");
+          els.subToggle.textContent = "On";
+        } else {
+          // VLC doesn't report initial active subtitle track; default visual to first track
+          els.subSelect.value = String(subs[0].id);
+          els.subToggle.classList.add("active");
+          els.subToggle.textContent = "CC";
+        }
+      } else {
+        els.subSelect.value = "-1";
+        els.subToggle.classList.remove("active");
+        els.subToggle.textContent = "CC";
+      }
+
+      // Audio tracks (show only when 2+ tracks exist)
+      const audioTracks = Array.isArray(d.audioTracks) ? d.audioTracks : [];
+      if (d.connected && audioTracks.length > 1) {
+        els.audioTrackRow.classList.remove("hidden");
+        const audSig = JSON.stringify(audioTracks);
+        if (audSig !== state.lastAudioSig) {
+          state.lastAudioSig = audSig;
+          els.audioSelect.textContent = "";
+          audioTracks.forEach((t, idx) => {
+            const opt = document.createElement("option");
+            opt.value = String(t.id);
+            opt.textContent = `${idx + 1}. ${t.label}`;
+            els.audioSelect.appendChild(opt);
+          });
+        }
+        if (d.selectedAudio !== null && d.selectedAudio !== undefined) {
+          els.audioSelect.value = String(d.selectedAudio);
+        }
+      } else {
+        els.audioTrackRow.classList.add("hidden");
+      }
+
+      // Sound mode & tone sliders
+      const snd = d.sound || { enabled: false, mode: "normal", bassDb: 0, voiceDb: 0, compressorActive: false };
+      els.compBadge.classList.toggle("hidden", !snd.compressorActive);
+      const eqMode = snd.enabled ? snd.mode : "normal";
+      els.soundNormal.setAttribute("aria-pressed", String(eqMode === "normal"));
+      els.soundDialogue.setAttribute("aria-pressed", String(eqMode === "dialogue"));
+      els.soundNight.setAttribute("aria-pressed", String(eqMode === "night"));
+      els.toneBox.classList.toggle("visible", Boolean(d.connected && snd.enabled));
+
+      if (!state.draggingTone) {
+        const b = Math.round(snd.bassDb || 0);
+        const v = Math.round(snd.voiceDb || 0);
+        els.bassSlider.value = String(Math.max(-16, Math.min(6, b)));
+        els.voiceSlider.value = String(Math.max(-6, Math.min(10, v)));
+        els.bassVal.textContent = `${b > 0 ? "+" : ""}${b} dB`;
+        els.voiceVal.textContent = `${v > 0 ? "+" : ""}${v} dB`;
+      }
+    }
+
+    async function poll() {
+      if (document.hidden) return;
+      try {
+        const d = await api("/api/status");
+        applyState(d);
+      } catch {
+        els.statusDot.className = "dot offline";
+        els.statusText.textContent = "Reconnecting…";
+      }
+    }
+
+    function setVolMode(mode) {
+      state.volMode = mode;
+      localStorage.setItem("volMode", mode);
+      render();
+    }
+
+    async function adjustVolume(deltaPct) {
+      if (state.volMode === "mac") {
+        const res = await api("/api/mac/volume", { deltaPct });
+        applyState(res);
+      } else {
+        const res = await api("/api/vlc/volume", { deltaPct });
+        applyState(res);
+      }
+    }
+
+    async function setVolumePct(pct) {
+      if (state.volMode === "mac") {
+        const res = await api("/api/mac/volume", { pct });
+        applyState(res);
+      } else {
+        const res = await api("/api/vlc/volume", { pct });
+        applyState(res);
+      }
+    }
+
+    async function toggleMute() {
+      if (state.volMode === "mac") {
+        const res = await api("/api/mac/volume", { muteToggle: true });
+        applyState(res);
+      } else {
+        const res = await api("/api/vlc/volume", { muteToggle: true });
+        applyState(res);
+      }
+    }
+
+    // Hold-to-repeat helper for volume buttons
+    function bindHoldButton(btn, action) {
+      let holdTimeout = null;
+      let repeatInterval = null;
+
+      const stop = () => {
+        clearTimeout(holdTimeout);
+        clearInterval(repeatInterval);
+        holdTimeout = null;
+        repeatInterval = null;
+      };
+
+      btn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        action();
+        holdTimeout = setTimeout(() => {
+          repeatInterval = setInterval(action, 160);
+        }, 380);
+      });
+
+      ["pointerup", "pointercancel", "pointerleave"].forEach((ev) => {
+        btn.addEventListener(ev, stop);
+      });
+
+      btn.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          action();
+        }
+      });
+    }
+
+    // Event wiring
+    els.playBtn.addEventListener("click", async () => {
+      applyState(await api("/api/vlc/toggle", {}));
+    });
+
+    els.backBtn.addEventListener("click", async () => {
+      applyState(await api("/api/vlc/seek", { delta: -10 }));
+    });
+
+    els.fwdBtn.addEventListener("click", async () => {
+      applyState(await api("/api/vlc/seek", { delta: 10 }));
+    });
+
+    els.fsBtn.addEventListener("click", async () => {
+      applyState(await api("/api/vlc/fullscreen", {}));
+    });
+
+    els.launchBtn.addEventListener("click", async () => {
+      await api("/api/vlc/launch", {});
+      setTimeout(poll, 1500);
+    });
+
+    els.modeVlc.addEventListener("click", () => setVolMode("vlc"));
+    els.modeMac.addEventListener("click", () => setVolMode("mac"));
+    els.muteBtn.addEventListener("click", toggleMute);
+
+    // Subtitles & Audio tracks
+    els.subToggle.addEventListener("click", async () => {
+      applyState(await api("/api/vlc/subtitle", { toggle: true }));
+    });
+    els.subSelect.addEventListener("change", async () => {
+      applyState(await api("/api/vlc/subtitle", { track: Number(els.subSelect.value) }));
+    });
+    els.audioSelect.addEventListener("change", async () => {
+      applyState(await api("/api/vlc/audio-track", { track: Number(els.audioSelect.value) }));
+    });
+
+    // Sound mode presets & tone sliders
+    els.soundNormal.addEventListener("click", async () => {
+      applyState(await api("/api/vlc/sound", { mode: "normal" }));
+    });
+    els.soundDialogue.addEventListener("click", async () => {
+      applyState(await api("/api/vlc/sound", { mode: "dialogue" }));
+    });
+    els.soundNight.addEventListener("click", async () => {
+      applyState(await api("/api/vlc/sound", { mode: "night" }));
+    });
+
+    function wireToneSlider(slider, valEl, key) {
+      slider.addEventListener("pointerdown", () => { state.draggingTone = true; });
+      slider.addEventListener("input", () => {
+        const v = Number(slider.value);
+        valEl.textContent = `${v > 0 ? "+" : ""}${v} dB`;
+        clearTimeout(state.toneSendTimer);
+        state.toneSendTimer = setTimeout(async () => {
+          applyState(await api("/api/vlc/sound", { [key]: v }));
+        }, 120);
+      });
+      slider.addEventListener("change", async () => {
+        clearTimeout(state.toneSendTimer);
+        state.draggingTone = false;
+        applyState(await api("/api/vlc/sound", { [key]: Number(slider.value) }));
+      });
+      ["pointerup", "pointercancel"].forEach((ev) => {
+        slider.addEventListener(ev, () => { state.draggingTone = false; });
+      });
+    }
+    wireToneSlider(els.bassSlider, els.bassVal, "bassDb");
+    wireToneSlider(els.voiceSlider, els.voiceVal, "voiceDb");
+
+    bindHoldButton(els.volDown, () => adjustVolume(state.volMode === "mac" ? -6 : -10));
+    bindHoldButton(els.volUp, () => adjustVolume(state.volMode === "mac" ? 6 : 10));
+
+    // Seek scrubbing
+    els.seekSlider.addEventListener("pointerdown", () => { state.draggingSeek = true; });
+    els.seekSlider.addEventListener("input", () => {
+      els.timeElapsed.textContent = formatTime(Number(els.seekSlider.value));
+    });
+    els.seekSlider.addEventListener("change", async () => {
+      const target = Number(els.seekSlider.value);
+      state.draggingSeek = false;
+      applyState(await api("/api/vlc/seek", { time: target }));
+    });
+    ["pointerup", "pointercancel"].forEach((ev) => {
+      els.seekSlider.addEventListener(ev, () => { state.draggingSeek = false; });
+    });
+
+    // Volume slider dragging
+    els.volSlider.addEventListener("pointerdown", () => { state.draggingVol = true; });
+    els.volSlider.addEventListener("input", () => {
+      const val = Number(els.volSlider.value);
+      els.volReadout.textContent = `${val}%`;
+      els.volReadout.classList.remove("muted");
+      clearTimeout(state.volSendTimer);
+      state.volSendTimer = setTimeout(() => setVolumePct(val), 80);
+    });
+    els.volSlider.addEventListener("change", async () => {
+      clearTimeout(state.volSendTimer);
+      const val = Number(els.volSlider.value);
+      state.draggingVol = false;
+      await setVolumePct(val);
+    });
+    ["pointerup", "pointercancel"].forEach((ev) => {
+      els.volSlider.addEventListener(ev, () => { state.draggingVol = false; });
+    });
+
+    // Keyboard shortcuts (handy on laptop/iPad)
+    document.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "INPUT") return;
+      if (e.code === "Space") { e.preventDefault(); els.playBtn.click(); }
+      else if (e.code === "ArrowLeft") { e.preventDefault(); els.backBtn.click(); }
+      else if (e.code === "ArrowRight") { e.preventDefault(); els.fwdBtn.click(); }
+      else if (e.code === "ArrowUp") { e.preventDefault(); adjustVolume(state.volMode === "mac" ? 6 : 10); }
+      else if (e.code === "ArrowDown") { e.preventDefault(); adjustVolume(state.volMode === "mac" ? -6 : -10); }
+      else if (e.key.toLowerCase() === "m") { toggleMute(); }
+      else if (e.key.toLowerCase() === "f") { els.fsBtn.click(); }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) poll();
+    });
+
+    poll();
+    state.pollTimer = setInterval(poll, 1500);
+  </script>
+</body>
+</html>
