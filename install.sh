@@ -78,13 +78,12 @@ EOF
 reload_agent() {
   local lbl="$1"
   local plist="$2"
-  launchctl bootout "gui/$UID_NUM/$lbl" 2>/dev/null || true
-  for _ in {1..20}; do
-    launchctl print "gui/$UID_NUM/$lbl" >/dev/null 2>&1 || break
-    sleep 0.1
-  done
-  launchctl bootstrap "gui/$UID_NUM" "$plist"
-  launchctl kickstart -k "gui/$UID_NUM/$lbl"
+  if launchctl print "gui/$UID_NUM/$lbl" >/dev/null 2>&1; then
+    launchctl kickstart -k "gui/$UID_NUM/$lbl"
+  else
+    launchctl bootstrap "gui/$UID_NUM" "$plist"
+    launchctl kickstart -k "gui/$UID_NUM/$lbl"
+  fi
 }
 
 reload_agent "$LABEL" "$PLIST_PATH"
