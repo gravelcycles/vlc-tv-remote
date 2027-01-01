@@ -14,7 +14,8 @@ A lightweight, zero-dependency, dark-mode phone remote for controlling **VLC** a
   - Browse and search video files strictly inside allowlisted media folders (defaults to `~/Documents/movies`)
   - One-tap **Play** directly in VLC
 - **Trackpad tab:**
-  - Mini touch surface (1-finger move, tap to click, double-tap, 2-finger scroll & right-click) + dedicated Left / Double / Right Click buttons
+  - Mini touch surface (1-finger move with velocity acceleration, tap to click, double-tap, 2-finger scroll & right-click), Cursor Speed selector (`Slow` / `Normal` / `Fast`), and dedicated Left / Double / Right Click buttons
+  - **Open Keyboard** drawer with voice-to-text mic button (plus native iPhone keyboard Dictation), **Send** / **Send + ↵**, and safe quick keys (`⌫`, `Space`, `↵ Enter`, `Esc`)
 
 ---
 
@@ -24,7 +25,7 @@ A lightweight, zero-dependency, dark-mode phone remote for controlling **VLC** a
 - **Private LAN + DNS-rebinding + CSRF defenses:** Rejects non-LAN client IPs, validates the `Host` header, enforces `Origin` / `Sec-Fetch-Site` / custom `X-Requested-With` headers on all `POST` requests, and sets strict security headers (`CSP`, `X-Frame-Options: DENY`, `nosniff`).
 - **Strict media allowlist + sensitive-path denylist:** Only video files inside configured `mediaRoots` can be listed, searched, or played. Symlinks, dotfiles, `..` traversals, and an explicit denylist (`~/.config`, `~/Library`, `vlcrc`, `config.json`, `~/.ssh`, system dirs, key/config extensions, and `~`/`/` itself) are always blocked—even if `mediaRoots` is misconfigured. No user input is ever passed to a shell.
 - **VLC localhost-only:** Binding VLC to `http-host=127.0.0.1` keeps VLC's own port `8080` completely off the Wi-Fi network so all traffic goes exclusively through this hardened remote.
-- **No arbitrary keyboard input:** The mini trackpad only supports bounded relative mouse motion, clicks, and scrolling—no keystroke injection.
+- **Safe keyboard & trackpad helper:** `tv-remote-pad` only supports bounded mouse motion/clicks/scrolling, plain Unicode text typing (max 200 chars, no control characters), and 5 safe keys (`Return`, `Backspace`, `Escape`, `Space`, `Tab`)—**no `Cmd`/`Ctrl`/`Option` modifier chords** so shortcuts like Spotlight or Terminal cannot be triggered remotely.
 
 ---
 

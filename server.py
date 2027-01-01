@@ -193,14 +193,14 @@ class _MacBridge:
             return None, False
         return self.get_brightness()
 
-    def _pad_cmd(self, line):
+    def _pad_cmd(self, line, timeout=0.6):
         if not PAD_SOCK_PATH.exists():
             return None
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(0.6)
+                s.settimeout(timeout)
                 s.connect(str(PAD_SOCK_PATH))
-                s.sendall((line + "\n").encode("ascii"))
+                s.sendall((line + "\n").encode("utf-8"))
                 resp = s.recv(128).decode("ascii", "ignore").strip()
                 return resp
         except OSError:
@@ -223,6 +223,17 @@ class _MacBridge:
         dy = max(-120.0, min(120.0, float(dy)))
         dx = max(-120.0, min(120.0, float(dx)))
         return self._pad_cmd(f"SCROLL {dy:.2f} {dx:.2f}") == "OK"
+
+    def type_text(self, text):
+        cleaned = "".join(ch for ch in str(text) if ord(ch) >= 0x20)[:200]
+        if not cleaned:
+            return True
+        return self._pad_cmd(f"TYPE {cleaned}", timeout=3.0) == "OK"
+
+    def press_key(self, key):
+        if key not in ("return", "backspace", "escape", "space", "tab"):
+            return False
+        return self._pad_cmd(f"KEY {key}") == "OK"
 
 
 _mac = _MacBridge()
@@ -1470,6 +1481,38 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": "Invalid scroll delta"})
                 return
             ok = _mac.scroll(dy, dx)
+            if not ok:
+                self._send_json(
+                    403,
+                    {"error": "Enable Accessibility permission for tv-remote-pad on your Mac.", "trackpadReady": False},
+                )
+                return
+            self._send_json(200, {"ok": True})
+            return
+
+        if path == "/api/trackpad/type":
+            text = str(body.get("text", ""))
+            if len(text) > 200:
+                self._send_json(400, {"error": "Text too long (max 200 chars)."})
+                return
+            ok = _mac.type_text(text)
+            if ok and body.get("enter"):
+                ok = _mac.press_key("return")
+            if not ok:
+                self._send_json(
+                    403,
+                    {"error": "Enable Accessibility permission for tv-remote-pad on your Mac.", "trackpadReady": False},
+                )
+                return
+            self._send_json(200, {"ok": True})
+            return
+
+        if path == "/api/trackpad/key":
+            key = str(body.get("key", ""))
+            if key not in ("return", "backspace", "escape", "space", "tab"):
+                self._send_json(400, {"error": "Unsupported key."})
+                return
+            ok = _mac.press_key(key)
             if not ok:
                 self._send_json(
                     403,

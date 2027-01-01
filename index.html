@@ -773,6 +773,72 @@
       font-weight: 650;
     }
 
+    .kb-open-btn {
+      width: 100%;
+      height: 50px;
+      border-radius: var(--radius-md);
+      font-size: 14px;
+      font-weight: 650;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .kb-open-btn.active {
+      color: var(--accent);
+      border-color: rgba(255, 138, 0, 0.45);
+      background: rgba(255, 138, 0, 0.12);
+    }
+
+    .kb-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .kb-mic-btn {
+      width: 46px;
+      height: 46px;
+      border-radius: 13px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text);
+    }
+
+    .kb-mic-btn.listening {
+      color: var(--warn);
+      border-color: rgba(255, 69, 58, 0.6);
+      background: rgba(255, 69, 58, 0.16);
+    }
+
+    .kb-send-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .kb-keys {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .kb-key {
+      height: 44px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    .kb-hint {
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
     .toast {
       position: fixed;
       bottom: max(22px, env(safe-area-inset-bottom));
@@ -1048,6 +1114,50 @@
           <button id="padRightBtn" class="pad-btn" type="button">Right Click</button>
         </div>
 
+        <button id="kbOpenBtn" class="kb-open-btn" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="5" width="20" height="14" rx="2"/>
+            <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h.01M12 13h.01M16 13h.01M7 16h10"/>
+          </svg>
+          <span id="kbOpenLabel">Open Keyboard</span>
+        </button>
+
+        <section id="kbCard" class="card extras hidden" aria-label="Remote keyboard">
+          <form id="kbForm" class="extras">
+            <div class="kb-row">
+              <input
+                id="kbInput"
+                class="text-input"
+                type="text"
+                maxlength="200"
+                placeholder="Type or dictate to Mac…"
+                autocomplete="off"
+              >
+              <button id="kbMicBtn" class="kb-mic-btn" type="button" aria-label="Voice to text">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                  <line x1="12" y1="19" x2="12" y2="23"/>
+                  <line x1="8" y1="23" x2="16" y2="23"/>
+                </svg>
+              </button>
+            </div>
+            <div class="kb-send-row">
+              <button id="kbSendBtn" class="primary-btn" type="submit">Send</button>
+              <button id="kbSendEnterBtn" class="mini-btn" type="button">Send + ↵</button>
+            </div>
+          </form>
+
+          <div class="kb-keys">
+            <button id="keyBack" class="kb-key" type="button" aria-label="Backspace">⌫</button>
+            <button id="keySpace" class="kb-key" type="button">Space</button>
+            <button id="keyReturn" class="kb-key" type="button">↵ Enter</button>
+            <button id="keyEsc" class="kb-key" type="button">Esc</button>
+          </div>
+
+          <div class="kb-hint">Tip: You can also use the built-in 🎤 Dictation button on your iPhone keyboard.</div>
+        </section>
+
         <div class="card">
           <div class="control-row" style="margin-bottom: 10px;">
             <span class="control-label">Cursor Speed</span>
@@ -1135,6 +1245,17 @@
       padLeftBtn: $("padLeftBtn"),
       padDoubleBtn: $("padDoubleBtn"),
       padRightBtn: $("padRightBtn"),
+      kbOpenBtn: $("kbOpenBtn"),
+      kbOpenLabel: $("kbOpenLabel"),
+      kbCard: $("kbCard"),
+      kbForm: $("kbForm"),
+      kbInput: $("kbInput"),
+      kbMicBtn: $("kbMicBtn"),
+      kbSendEnterBtn: $("kbSendEnterBtn"),
+      keyBack: $("keyBack"),
+      keySpace: $("keySpace"),
+      keyReturn: $("keyReturn"),
+      keyEsc: $("keyEsc"),
       padSlow: $("padSlow"),
       padMed: $("padMed"),
       padFast: $("padFast"),
@@ -1906,6 +2027,91 @@
     els.padLeftBtn.addEventListener("click", () => api("/api/trackpad/click", { button: "left" }));
     els.padDoubleBtn.addEventListener("click", () => api("/api/trackpad/click", { button: "double" }));
     els.padRightBtn.addEventListener("click", () => api("/api/trackpad/click", { button: "right" }));
+
+    // --- Remote Keyboard & Voice-to-Text ---
+    let speechRec = null;
+    let listening = false;
+
+    function toggleKeyboard(forceOpen) {
+      const opening = typeof forceOpen === "boolean" ? forceOpen : els.kbCard.classList.contains("hidden");
+      els.kbCard.classList.toggle("hidden", !opening);
+      els.kbOpenBtn.classList.toggle("active", opening);
+      els.kbOpenLabel.textContent = opening ? "Hide Keyboard" : "Open Keyboard";
+      if (opening) {
+        els.kbInput.focus();
+      } else {
+        els.kbInput.blur();
+      }
+    }
+
+    async function sendKbText(withEnter) {
+      const text = els.kbInput.value;
+      if (!text && !withEnter) return;
+      const res = text
+        ? await api("/api/trackpad/type", { text, enter: Boolean(withEnter) })
+        : await api("/api/trackpad/key", { key: "return" });
+      if (res && res.ok) {
+        els.kbInput.value = "";
+        showToast(withEnter ? "Sent + Enter" : "Sent to Mac");
+      } else if (res?.data?.error) {
+        showToast(res.data.error);
+      }
+    }
+
+    els.kbOpenBtn.addEventListener("click", () => toggleKeyboard());
+    els.kbForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendKbText(false);
+    });
+    els.kbSendEnterBtn.addEventListener("click", () => sendKbText(true));
+
+    bindHoldButton(els.keyBack, () => api("/api/trackpad/key", { key: "backspace" }));
+    els.keySpace.addEventListener("click", () => api("/api/trackpad/key", { key: "space" }));
+    els.keyReturn.addEventListener("click", () => api("/api/trackpad/key", { key: "return" }));
+    els.keyEsc.addEventListener("click", () => api("/api/trackpad/key", { key: "escape" }));
+
+    els.kbMicBtn.addEventListener("click", () => {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR || !window.isSecureContext) {
+        els.kbInput.focus();
+        showToast("Tap the 🎤 mic key on your iPhone keyboard to dictate");
+        return;
+      }
+      if (listening && speechRec) {
+        speechRec.stop();
+        return;
+      }
+      try {
+        speechRec = new SR();
+        speechRec.lang = navigator.language || "en-US";
+        speechRec.interimResults = true;
+        speechRec.continuous = false;
+        const baseText = els.kbInput.value ? els.kbInput.value + " " : "";
+        speechRec.onstart = () => {
+          listening = true;
+          els.kbMicBtn.classList.add("listening");
+        };
+        speechRec.onresult = (ev) => {
+          let transcript = "";
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            transcript += ev.results[i][0].transcript;
+          }
+          els.kbInput.value = (baseText + transcript).slice(0, 200);
+        };
+        speechRec.onerror = () => {
+          els.kbInput.focus();
+          showToast("Use the 🎤 mic key on your iPhone keyboard to dictate");
+        };
+        speechRec.onend = () => {
+          listening = false;
+          els.kbMicBtn.classList.remove("listening");
+        };
+        speechRec.start();
+      } catch {
+        els.kbInput.focus();
+        showToast("Use the 🎤 mic key on your iPhone keyboard to dictate");
+      }
+    });
 
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden && state.authenticated) poll();

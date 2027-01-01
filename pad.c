@@ -4,8 +4,9 @@
  * Security model:
  * - Listens ONLY on a 0600 local Unix domain socket (~/.config/tv-remote/pad.sock).
  * - Never binds to TCP/UDP or accepts network traffic.
- * - Only implements bounded cursor move, left/right/double click, and scroll.
- * - Cannot execute commands, read files, or inject keystrokes.
+ * - Only implements bounded cursor move, left/right/double click, scroll,
+ *   plain Unicode text typing (no Cmd/Ctrl/Option modifiers), and 5 safe keys.
+ * - Cannot execute commands, read files, or trigger modifier shortcuts.
  * - Lets macOS Accessibility permission be scoped strictly to this single binary
  *   instead of granting Accessibility to Python.
  */
@@ -125,8 +126,56 @@ static void do_scroll(double dy, double dx) {
     CFRelease(ev);
 }
 
+static void post_key_code(CGKeyCode code) {
+    CGEventRef down = CGEventCreateKeyboardEvent(NULL, code, true);
+    CGEventRef up = CGEventCreateKeyboardEvent(NULL, code, false);
+    if (down && up) {
+        CGEventSetFlags(down, 0);
+        CGEventSetFlags(up, 0);
+        CGEventPost(kCGHIDEventTap, down);
+        usleep(12000);
+        CGEventPost(kCGHIDEventTap, up);
+    }
+    if (down) CFRelease(down);
+    if (up) CFRelease(up);
+}
+
+static bool do_key(const char *name) {
+    if (strcmp(name, "return") == 0) { post_key_code(36); return true; }
+    if (strcmp(name, "backspace") == 0) { post_key_code(51); return true; }
+    if (strcmp(name, "escape") == 0) { post_key_code(53); return true; }
+    if (strcmp(name, "space") == 0) { post_key_code(49); return true; }
+    if (strcmp(name, "tab") == 0) { post_key_code(48); return true; }
+    return false;
+}
+
+static void do_type_utf8(const char *utf8) {
+    CFStringRef cfstr = CFStringCreateWithCString(NULL, utf8, kCFStringEncodingUTF8);
+    if (!cfstr) return;
+    CFIndex len = CFStringGetLength(cfstr);
+    if (len > 200) len = 200;
+    for (CFIndex i = 0; i < len; i++) {
+        UniChar ch = CFStringGetCharacterAtIndex(cfstr, i);
+        if (ch < 0x20) continue; // ignore control characters
+        CGEventRef down = CGEventCreateKeyboardEvent(NULL, 0, true);
+        CGEventRef up = CGEventCreateKeyboardEvent(NULL, 0, false);
+        if (down && up) {
+            CGEventSetFlags(down, 0);
+            CGEventSetFlags(up, 0);
+            CGEventKeyboardSetUnicodeString(down, 1, &ch);
+            CGEventKeyboardSetUnicodeString(up, 1, &ch);
+            CGEventPost(kCGHIDEventTap, down);
+            CGEventPost(kCGHIDEventTap, up);
+        }
+        if (down) CFRelease(down);
+        if (up) CFRelease(up);
+        usleep(6000);
+    }
+    CFRelease(cfstr);
+}
+
 static void handle_client(int cfd) {
-    char buf[256];
+    char buf[1024];
     ssize_t n = read(cfd, buf, sizeof(buf) - 1);
     if (n <= 0) return;
     buf[n] = '\0';
@@ -164,6 +213,15 @@ static void handle_client(int cfd) {
     } else if (sscanf(buf, "SCROLL %lf %lf", &a, &b) == 2) {
         do_scroll(a, b);
         (void)write(cfd, "OK\n", 3);
+    } else if (strncmp(buf, "TYPE ", 5) == 0) {
+        do_type_utf8(buf + 5);
+        (void)write(cfd, "OK\n", 3);
+    } else if (sscanf(buf, "KEY %31s", arg) == 1) {
+        if (do_key(arg)) {
+            (void)write(cfd, "OK\n", 3);
+        } else {
+            (void)write(cfd, "ERR BAD_KEY\n", 12);
+        }
     } else {
         (void)write(cfd, "ERR UNKNOWN\n", 12);
     }
